@@ -13,10 +13,13 @@ from peft import PeftModel
 from sklearn.metrics import accuracy_score, classification_report, f1_score
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from constrained import LabelTrie
+
 
 MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 ADAPTER_PATH = "artifacts/models/qwen-banking77"
 REPORT_PATH = "artifacts/reports/evaluation.json"
+CONSTRAINED_REPORT_PATH = "artifacts/reports/evaluation_constrained.json"
 CONFIG_PATH = "config.yaml"
 
 LABELS = []
@@ -73,11 +76,13 @@ def parse_category(generated_text):
     return UNKNOWN
 
 
-def generate(model, tokenizer, prompts, batch_size, max_new_tokens=24):
+def generate(model, tokenizer, prompts, batch_size, trie=None, max_new_tokens=24):
     outputs = []
     for start in range(0, len(prompts), batch_size):
         batch = prompts[start:start + batch_size]
         inputs = tokenizer(batch, return_tensors="pt", padding=True).to(model.device)
+        prompt_length = inputs["input_ids"].shape[1]
+        allowed = trie.allowed_tokens_fn(prompt_length) if trie else None
 
         with torch.no_grad():
             generated = model.generate(
@@ -85,9 +90,10 @@ def generate(model, tokenizer, prompts, batch_size, max_new_tokens=24):
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
                 pad_token_id=tokenizer.pad_token_id,
+                prefix_allowed_tokens_fn=allowed,
             )
 
-        new_tokens = generated[:, inputs["input_ids"].shape[1]:]
+        new_tokens = generated[:, prompt_length:]
         outputs.extend(tokenizer.batch_decode(new_tokens, skip_special_tokens=True))
 
         print(f"  {min(start + batch_size, len(prompts))}/{len(prompts)}", end="\r")
@@ -95,10 +101,10 @@ def generate(model, tokenizer, prompts, batch_size, max_new_tokens=24):
     return outputs
 
 
-def evaluate(name, model, tokenizer, requests, expected, prompt_fn, batch_size):
+def evaluate(name, model, tokenizer, requests, expected, prompt_fn, batch_size, trie=None):
     print(f"\n=== {name} ===")
     prompts = [prompt_fn(r, tokenizer) for r in requests]
-    raw_outputs = generate(model, tokenizer, prompts, batch_size)
+    raw_outputs = generate(model, tokenizer, prompts, batch_size, trie)
     predicted = [parse_category(o) for o in raw_outputs]
 
     acc = accuracy_score(expected, predicted)
@@ -147,7 +153,8 @@ def main():
     parser.add_argument("--adapter", default=ADAPTER_PATH)
     parser.add_argument("--limit", type=int, default=0, help="nombre max de requêtes test (0 = toutes)")
     parser.add_argument("--batch-size", type=int, default=16)
-    parser.add_argument("--report", default=REPORT_PATH)
+    parser.add_argument("--report", default=None)
+    parser.add_argument("--constrained", action="store_true", help="force la sortie à être l'un des 77 labels")
     args = parser.parse_args()
 
     minimum_f1 = None
@@ -177,17 +184,20 @@ def main():
     model.generation_config.top_k = None
     model.eval()
 
+    zero_shot_trie = LabelTrie(tokenizer, LABELS) if args.constrained else None
+    finetuned_trie = LabelTrie(tokenizer, LABELS, prefix=" ") if args.constrained else None
+
     results = {}
 
     with model.disable_adapter():
         results["base_zero_shot"] = evaluate(
             "AVANT fine-tuning (zero-shot, labels listés)",
-            model, tokenizer, requests, expected, zero_shot_prompt, args.batch_size,
+            model, tokenizer, requests, expected, zero_shot_prompt, args.batch_size, zero_shot_trie,
         )
 
     results["finetuned"] = evaluate(
         "APRÈS fine-tuning (LoRA)",
-        model, tokenizer, requests, expected, training_prompt, args.batch_size,
+        model, tokenizer, requests, expected, training_prompt, args.batch_size, finetuned_trie,
     )
 
     print("\n=== Résumé ===")
@@ -202,7 +212,7 @@ def main():
         passed = results["finetuned"]["macro_f1"] >= minimum_f1
         print(f"Seuil config (minimum_f1={minimum_f1}) : {'OK' if passed else 'ÉCHEC'}")
 
-    report_path = Path(args.report)
+    report_path = Path(args.report or (CONSTRAINED_REPORT_PATH if args.constrained else REPORT_PATH))
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(
         {
@@ -211,6 +221,7 @@ def main():
             "labels": LABELS,
             "test_samples": len(requests),
             "minimum_f1": minimum_f1,
+            "constrained": args.constrained,
             "results": results,
         },
         indent=2,

@@ -10,7 +10,6 @@ import evaluate
 
 
 REPORT_PATH = "artifacts/reports/evaluation.json"
-OUTPUT_PATH = "artifacts/reports/f1_comparison.png"
 
 DISPLAY_NAMES = {
     "base_zero_shot": "Base\n(zero-shot)",
@@ -62,7 +61,7 @@ def tooltip_text(name, stats, baseline):
 def main():
     parser = argparse.ArgumentParser(description="Graphe du F1 macro avant/après fine-tuning")
     parser.add_argument("--report", default=REPORT_PATH)
-    parser.add_argument("--output", default=OUTPUT_PATH)
+    parser.add_argument("--output", default=None, help="PNG de sortie (défaut : à côté du rapport)")
     parser.add_argument("--no-show", action="store_true", help="enregistre le PNG sans ouvrir de fenêtre")
     args = parser.parse_args()
 
@@ -108,12 +107,13 @@ def main():
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_color(GRID)
     ax.set_title(
-        f"Banking77 ({report['test_samples']} requêtes test, {len(labels)} classes)",
+        f"Banking77 ({report['test_samples']} requêtes test, {len(labels)} classes)"
+        + (" · décodage contraint" if report.get("constrained") else ""),
         loc="left", fontsize=12, color=TEXT_PRIMARY, pad=18,
     )
     fig.tight_layout()
 
-    output = Path(args.output)
+    output = Path(args.output) if args.output else Path(args.report).with_suffix(".png")
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=150, facecolor=SURFACE)
     print(f"Graphe : {output}")
