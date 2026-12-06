@@ -11,12 +11,7 @@ python_native.triton.enabled = False
 
 MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 
-SELECTED_LABELS = [
-    "card_arrival",
-    "card_payment_not_recognised",
-    "cash_withdrawal_not_recognised",
-    "cash_withdrawal_charge",
-]
+OUTPUT_DIR = "artifacts/models/qwen-banking77"
 
 
 def main():
@@ -26,10 +21,7 @@ def main():
 
     label_names = dataset["train"].features["label"].names
 
-    def keep_selected(row):
-        return label_names[row["label"]] in SELECTED_LABELS
-
-    train_dataset = dataset["train"].filter(keep_selected)
+    train_dataset = dataset["train"]
 
     def format_example(row):
         label_name = label_names[row["label"]]
@@ -72,7 +64,7 @@ def main():
     )
 
     training_config = SFTConfig(
-        output_dir="artifacts/models/qwen-banking",
+        output_dir=OUTPUT_DIR,
         num_train_epochs=1,
         per_device_train_batch_size=1, # Ma carte graphique est trop faible donc je mets 1
         gradient_accumulation_steps=8,
@@ -101,7 +93,7 @@ def main():
     if torch.cuda.is_available():
         print(f"GPU: {torch.cuda.get_device_name(0)}")
 
-    trainer.save_model("artifacts/models/qwen-banking")
+    trainer.save_model(OUTPUT_DIR)
 
     print("Training finished.")
 
