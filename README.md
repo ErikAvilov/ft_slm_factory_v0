@@ -28,4 +28,4 @@ Cela évite d'avoir à coder manuellement toute une boucle d'entraînement avec 
 
 Makefile - Divers fonctions make pour facilement tester le projet<br>
 Matplotlib - make plot va générer une image dans /artifacts/reports/f1_comparison.png résumant le rapport entre le modèle avant/après fine-tuning, ainsi qu'ouvrir un graphique<br>
-Constrained decoding - L'idée avait l'air bonne pour corriger les unknown mais dans en l'implémentant j'ai remarqué que ça ne servait strictement à rien dans notre cas d'usage<br>
+Constrained decoding - L'idée avait l'air bonne pour corriger les unknown mais en l'implémentant j'ai remarqué que ça ne servait strictement à rien dans notre cas d'usage<br>
